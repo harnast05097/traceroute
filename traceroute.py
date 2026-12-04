@@ -152,7 +152,7 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="traceroute",)
     p.add_argument("-t", "--timeout", type=pos_float, default=2.0)
     p.add_argument("-p", "--port", type=port_num, default=80)
-    p.add_argument("-n", "--max-hops", type=pos_int, default=5)
+    p.add_argument("-n", "--max-hops", type=pos_int, default=30)
     p.add_argument("-v", "--asn", action="store_true")
     p.add_argument("ip_address")
     p.add_argument("protocol", choices=["tcp", "udp", "icmp"])
