@@ -12,11 +12,8 @@ from scapy.all import (
 )
 
 conf.verb = 0
-RIR_SERVERS = [
-    "whois.arin.net", "whois.ripe.net", "whois.apnic.net",
-    "whois.lacnic.net", "whois.afrinic.net",
-]
-ASN_RE = re.compile(r"(?im)^\s*(?:OriginAS|origin6?|aut-num)\s*:\s*(AS\d{1,10})\b")
+ASN_RE = re.compile(r"(?im)^\s*(?:OriginAS|origin6?|origin|aut-num)\s*:\s*(?:AS)?(\d{1,10})\b")
+REFER_RE = re.compile(r"(?im)^\s*refer:\s*(\S+)")
 REF_RE = re.compile(r"(?im)^\s*ReferralServer\s*:\s*(?:r?whois://)?([^\s:/]+)")
 CACHE: dict[str, str] = {}
 
@@ -64,6 +61,14 @@ def make_query(host: str, ip: str) -> str:
     return ip
 
 
+def get_whois_server(ip: str, timeout: float) -> str | None:
+    response = whois_raw("whois.iana.org", ip, timeout)
+    match = REFER_RE.search(response)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
 def get_asn(ip: str, timeout: float) -> str:
     if ip in CACHE:
         return CACHE[ip]
@@ -75,23 +80,21 @@ def get_asn(ip: str, timeout: float) -> str:
         CACHE[ip] = "NA"
         return "NA"
     t = min(max(timeout, 0.5), 1.5)
-    seen = set()
-    for srv in RIR_SERVERS:
-        if srv in seen:
-            continue
-        seen.add(srv)
-        resp = whois_raw(srv, make_query(srv, ip), t)
-        if m := ASN_RE.search(resp):
-            CACHE[ip] = f"AS{int(m.group(1)[2:])}"
+    server = get_whois_server(ip, t)
+    if not server:
+        CACHE[ip] = "NA"
+        return "NA"
+    response = whois_raw(server, make_query(server, ip), t)
+    m = ASN_RE.search(response)
+    if m:
+        CACHE[ip] = f"AS{m.group(1)}"
+        return CACHE[ip]
+    if rm := REF_RE.search(response):
+        ref = rm.group(1).strip()
+        r_resp = whois_raw(ref, make_query(ref, ip), t)
+        if m := ASN_RE.search(r_resp):
+            CACHE[ip] = f"AS{m.group(1)}"
             return CACHE[ip]
-        if rm := REF_RE.search(resp):
-            ref = rm.group(1).strip()
-            if ref not in seen:
-                seen.add(ref)
-                r_resp = whois_raw(ref, make_query(ref, ip), t)
-                if m := ASN_RE.search(r_resp):
-                    CACHE[ip] = f"AS{int(m.group(1)[2:])}"
-                    return CACHE[ip]
     CACHE[ip] = "NA"
     return "NA"
 
